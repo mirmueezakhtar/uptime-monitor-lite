@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uptime-monitor-lite"
+version = "1.0.0"
+description = "Small self-hosted uptime monitor with a status page and alerts"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Mir Mueez Akhtar" }]
+requires-python = ">=3.10"
+dependencies = ["PyYAML>=6.0"]
+keywords = ["uptime", "monitoring", "status-page", "self-hosted"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+uptime-monitor-lite = "uptime_monitor_lite.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/mirmueezakhtar/uptime-monitor-lite"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"*" = ["*.json", "*.txt", "*.yaml", "*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
