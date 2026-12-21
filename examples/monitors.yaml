@@ -1,0 +1,40 @@
+# Copy to monitors.yaml in your working folder and edit.
+title: My services
+interval: 60                 # seconds between rounds
+database: data/uptime.db
+status_page: status/index.html
+
+monitors:
+  - name: Example website
+    type: http
+    url: https://example.com
+    keyword: Example Domain   # page must contain this text
+
+  - name: API health
+    type: http
+    url: https://httpbin.org/status/200
+    expect_status: 200
+    timeout: 5
+
+  - name: SSH on my server
+    type: tcp
+    host: 127.0.0.1
+    port: 22
+
+  - name: example.com certificate
+    type: tls
+    host: example.com
+    tls_warn_days: 14          # counts as down when fewer days are left
+
+alerts:
+  # any of these can be left out
+  webhook: ${WEBHOOK_URL}      # Slack, Discord or your own endpoint
+  telegram:
+    token: ${TELEGRAM_TOKEN}
+    chat_id: ${TELEGRAM_CHAT_ID}
+  # email:
+  #   to: me@example.com
+  #   smtp_host: smtp.gmail.com
+  #   smtp_port: 587
+  #   user: me@example.com
+  #   password: ${SMTP_PASSWORD}
