@@ -51,8 +51,10 @@ def send(alerts: Alerts, r: CheckResult) -> list[str]:
             msg["From"] = alerts.smtp_from or alerts.smtp_user
             msg["To"] = alerts.email_to
             msg.set_content(text + "\n\nSent by uptime-monitor-lite.")
-            with smtplib.SMTP(alerts.smtp_host, alerts.smtp_port, timeout=15) as s:
-                s.starttls()
+            direct = alerts.smtp_port == 465   # encrypted from the start
+            with (smtplib.SMTP_SSL if direct else smtplib.SMTP)(alerts.smtp_host, alerts.smtp_port, timeout=15) as s:
+                if not direct:
+                    s.starttls()
                 if alerts.smtp_user:
                     s.login(alerts.smtp_user, alerts.smtp_password)
                 s.send_message(msg)

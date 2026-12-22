@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"monitoring {len(cfg.monitors)} targets every {cfg.interval}s, page: {cfg.status_page}")
     try:
         asyncio.run(run_forever(cfg, Store(cfg.database), on_result=_print))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         print("stopped")
     return 0
 
