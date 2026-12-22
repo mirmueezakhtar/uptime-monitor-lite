@@ -4,17 +4,19 @@
 
 A small uptime monitor you run yourself. It checks your websites, ports and TLS certificates every minute, keeps the history in SQLite, writes a static status page, and pings you on Telegram, a webhook or email when something goes down or comes back.
 
-I wanted something between "a cron job with curl" and a full Uptime Kuma install. This is one Python package, one config file and no web server of its own.
+It sits between "a cron job with curl" and a full Uptime Kuma install: one Python package, one config file and no web server of its own.
 
 ## Features
 
 - **HTTP checks**: status code (any 2xx/3xx by default, or the codes you list) and an optional keyword that must be on the page
 - **TCP checks**: is the port open (databases, SSH, mail)
 - **TLS checks**: certificate is valid and has more than N days left
+- **DNS checks**: does the name resolve, and to the right address
+- **Ping**, with the ping program of your system
 - All checks run in parallel with `asyncio`
 - History in SQLite, old rows pruned after 90 days
-- Static status page: overall banner, last 60 checks as bars, 24h and 30d uptime, response time sparkline
-- Alerts only when the state changes, so you do not get a message every minute
+- Static status page: overall banner, list of incidents, last 60 checks as bars, 24h and 30d uptime, response time sparkline
+- Alerts only when something goes down or comes back, and only after two failed checks in a row, so one slow answer does not wake you up
 - Alert channels: webhook (works with Slack and Discord), Telegram bot, SMTP email
 - `${ENV_VAR}` in the config so tokens stay out of the file
 - YAML config (TOML too on Python 3.11+)
@@ -79,12 +81,15 @@ Use `-c path/to/config.yaml` if the file is not `monitors.yaml` in the current f
 | Key | Types | Default | Notes |
 |---|---|---|---|
 | `name` | all | required | must be unique |
-| `type` | all | `http` | `http`, `tcp` or `tls` |
+| `type` | all | `http` | `http`, `tcp`, `tls`, `dns` or `ping` |
 | `url` | http | required | |
 | `method` | http | GET | |
 | `expect_status` | http | 200-399 | a number or a list |
 | `keyword` | http | none | text that must appear in the body |
-| `host`, `port` | tcp, tls | | tls port defaults to 443 |
+| `host` | all but http | required | |
+| `port` | tcp, tls | | tls port defaults to 443 |
+| `expect_ip` | dns | any | address or list, down when the name points somewhere else |
+| `down_after` | all | 2 | failed checks in a row before it counts as down, also as a default for all at the top of the file |
 | `tls_warn_days` | tls | 14 | down when fewer days are left |
 | `timeout` | all | 10 | seconds |
 
@@ -113,7 +118,9 @@ Put `monitors.yaml` in the mounted folder. The database and `status/index.html` 
 
 ## How it decides to alert
 
-After each check it compares the new result with the last stored one for that monitor. An alert goes out only if it changed. On the very first run a monitor that is already down does alert, one that is up does not. A failing alert channel is printed to stderr and never stops the loop.
+A monitor counts as down when the last `down_after` checks all failed. Then one alert goes out and an incident starts. With the first good check the incident ends, and the second message says how long it took. Until then the status page shows "Checking again".
+
+With `down_after: 1` every single failure counts. A failing alert channel is printed to stderr and never stops the loop.
 
 ## Compared to other tools
 
@@ -123,7 +130,8 @@ After each check it compares the new result with the last stored one for that mo
 ## Limitations
 
 - One machine checks everything, so if that machine loses internet you will see everything go down
-- No retry before marking down yet; a single slow response counts as down
+- The uptime in percent counts every failed check, also a single one
+- Without `down_after: 1`, an alert comes one interval later
 - The status page refreshes every 60 seconds, it is not live
 
 ## Development
@@ -134,12 +142,6 @@ pytest
 ```
 
 The tests start a local HTTP server, so they do not need internet.
-
-## Things I want to add
-
-- "Down after N failed checks" setting
-- DNS and ping checks
-- Incident notes on the status page
 
 ## License
 
