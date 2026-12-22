@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ class ConfigError(Exception):
 @dataclass
 class Monitor:
     name: str
-    type: str  # http | tcp | tls
+    type: str  # http | tcp | tls | dns | ping
     url: str = ""
     host: str = ""
     port: int = 0
@@ -35,6 +36,8 @@ class Monitor:
     timeout: float = 10.0
     tls_warn_days: int = 14
     method: str = "GET"
+    down_after: int = 2             # checks that must fail in a row before it counts as down
+    expect_ip: list[str] = field(default_factory=list)   # dns: at least one of these must come back
 
 
 @dataclass
@@ -60,10 +63,16 @@ class Config:
     alerts: Alerts = field(default_factory=Alerts)
 
 
+def _env(m: re.Match) -> str:
+    if m.group(1) not in os.environ:
+        print(f"warning: ${{{m.group(1)}}} is not set, the setting stays empty", file=sys.stderr)
+    return os.environ.get(m.group(1), "")
+
+
 def _expand_env(value: Any) -> Any:
     # lets people keep tokens out of the config file: token: ${TELEGRAM_TOKEN}
     if isinstance(value, str):
-        return re.sub(r"\$\{(\w+)\}", lambda m: os.environ.get(m.group(1), ""), value)
+        return re.sub(r"\$\{(\w+)\}", _env, value)
     if isinstance(value, dict):
         return {k: _expand_env(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -81,12 +90,21 @@ def load_config(path: str | Path) -> Config:
             import tomllib
         except ImportError:  # python 3.10
             raise ConfigError("TOML config needs Python 3.11+, use YAML instead")
-        raw = tomllib.loads(text)
+        try:
+            raw = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as e:
+            raise ConfigError(f"{p}: {e}")
     else:
         import yaml
 
-        raw = yaml.safe_load(text) or {}
-    return parse_config(_expand_env(raw))
+        try:
+            raw = yaml.safe_load(text) or {}
+        except yaml.YAMLError as e:
+            raise ConfigError(f"{p}: {e}")
+    try:
+        return parse_config(_expand_env(raw))
+    except (ValueError, TypeError, AttributeError) as e:
+        raise ConfigError(f"{p}: wrong value: {e}")
 
 
 def parse_config(raw: dict) -> Config:
@@ -101,20 +119,25 @@ def parse_config(raw: dict) -> Config:
             raise ConfigError(f"duplicate monitor name: {m['name']}")
         names.add(m["name"])
         kind = m.get("type", "http")
-        if kind not in ("http", "tcp", "tls"):
-            raise ConfigError(f"{m['name']}: unknown type {kind!r} (http, tcp or tls)")
+        if kind not in ("http", "tcp", "tls", "dns", "ping"):
+            raise ConfigError(f"{m['name']}: unknown type {kind!r} (http, tcp, tls, dns or ping)")
         if kind == "http" and not str(m.get("url", "")).startswith(("http://", "https://")):
             raise ConfigError(f"{m['name']}: http monitor needs a url starting with http:// or https://")
-        if kind in ("tcp", "tls") and not m.get("host"):
+        if kind != "http" and not m.get("host"):
             raise ConfigError(f"{m['name']}: {kind} monitor needs a host")
         expect = m.get("expect_status")
         if isinstance(expect, int):
             expect = [expect]
+        ips = m.get("expect_ip") or []
+        down_after = int(m.get("down_after", raw.get("down_after", 2)))
+        if down_after < 1:
+            raise ConfigError(f"{m['name']}: down_after must be 1 or more")
         monitors.append(Monitor(
             name=m["name"], type=kind, url=m.get("url", ""), host=m.get("host", ""),
             port=int(m.get("port", 443 if kind == "tls" else 0)), keyword=m.get("keyword", ""),
             expect_status=expect or list(range(200, 400)), timeout=float(m.get("timeout", 10)),
             tls_warn_days=int(m.get("tls_warn_days", 14)), method=m.get("method", "GET").upper(),
+            down_after=down_after, expect_ip=[str(x) for x in (ips if isinstance(ips, list) else [ips])],
         ))
         if kind == "tcp" and not monitors[-1].port:
             raise ConfigError(f"{m['name']}: tcp monitor needs a port")

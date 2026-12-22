@@ -3,6 +3,7 @@ title: My services
 interval: 60                 # seconds between rounds
 database: data/uptime.db
 status_page: status/index.html
+down_after: 2                # failed checks in a row before an alert
 
 monitors:
   - name: Example website
@@ -25,6 +26,15 @@ monitors:
     type: tls
     host: example.com
     tls_warn_days: 14          # counts as down when fewer days are left
+
+  - name: DNS of example.com
+    type: dns
+    host: example.com
+    # expect_ip: 203.0.113.10  # down when the name points somewhere else
+
+  - name: Router
+    type: ping
+    host: 192.168.1.1
 
 alerts:
   # any of these can be left out
